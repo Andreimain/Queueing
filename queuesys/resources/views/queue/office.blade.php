@@ -482,35 +482,46 @@
     </div>
 
     {{-- Transfer Confirmation Modal --}}
-    <div id="transferModal"
-        class="fixed inset-0 z-50 hidden items-center justify-center bg-gray-950/60 p-4 backdrop-blur-sm">
-        <div class="w-full max-w-md rounded-2xl bg-white p-7 text-center shadow-2xl">
-            <div
-                class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                </svg>
+    <div id="transferModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
+        <div class="w-full max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <div class="text-center">
+                <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-green-100">
+                    <svg class="h-7 w-7 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7">
+                        </path>
+                    </svg>
+                </div>
+
+                <h2 class="text-xl font-bold text-gray-900">
+                    Transfer Successful
+                </h2>
+
+                <p class="mt-2 text-sm text-gray-600">
+                    The visitor has been transferred to another office.
+                </p>
+
+                <div class="mt-5 rounded-lg border border-blue-200 bg-blue-50 p-4">
+                    <p class="text-sm font-medium text-blue-700">
+                        New Ticket Number
+                    </p>
+
+                    <p id="newTicketNumber" class="mt-2 text-3xl font-bold tracking-wide text-blue-900">
+                        —
+                    </p>
+                </div>
+
+                <p class="mt-4 text-sm font-medium text-gray-700">
+                    Please inform the visitor of their new ticket number.
+                </p>
+
+                <button type="button" id="closeModalBtn"
+                    class="mt-6 w-full rounded-lg bg-blue-600 px-4 py-2.5 font-semibold text-white transition hover:bg-blue-700">
+                    Done
+                </button>
             </div>
-
-            <h3 class="mt-4 text-xl font-bold text-gray-900">
-                Transfer Successful
-            </h3>
-
-            <p class="mt-3 text-sm leading-relaxed text-gray-600">
-                Your visitor has been transferred successfully.
-            </p>
-
-            <div class="mt-4 rounded-xl bg-amber-50 p-4 text-left text-sm text-amber-800">
-                <strong>Important:</strong>
-                Please inform the visitor that they will keep the same ticket.
-            </div>
-
-            <button id="closeModalBtn"
-                class="mt-6 w-full rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-emerald-700">
-                Close
-            </button>
         </div>
     </div>
+
 
     <script>
         window.currentOfficeId = {{ $office->id }};

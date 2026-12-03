@@ -6,9 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::create('visitor_transfers', function (Blueprint $table) {
@@ -29,6 +26,9 @@ return new class extends Migration
             $table->unsignedInteger('from_queue_number');
             $table->unsignedInteger('to_queue_number');
 
+            $table->string('from_ticket_number', 30)->nullable();
+            $table->string('to_ticket_number', 30)->nullable();
+
             $table->foreignId('transferred_by')
                 ->nullable()
                 ->constrained('users')
@@ -40,9 +40,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::dropIfExists('visitor_transfers');

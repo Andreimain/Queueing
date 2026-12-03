@@ -15,6 +15,8 @@ class VisitorTransfer extends Model
         'to_office_id',
         'from_queue_number',
         'to_queue_number',
+        'from_ticket_number',
+        'to_ticket_number',
         'transferred_by',
         'transferred_at',
     ];

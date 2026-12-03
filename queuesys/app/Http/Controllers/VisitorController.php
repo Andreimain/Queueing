@@ -7,6 +7,7 @@ use App\Models\Visitor;
 use App\Models\Office;
 use App\Models\Course;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class VisitorController extends Controller
@@ -33,8 +34,8 @@ class VisitorController extends Controller
                 Rule::requiredIf(function () use ($request) {
                     return $request->office_id !== 'others'
                         && Office::whereKey($request->office_id)
-                        ->where('abbreviation', 'RO')
-                        ->exists();
+                            ->where('abbreviation', 'RO')
+                            ->exists();
                 }),
                 'nullable',
                 Rule::in(['enrollment', 'document_request']),
@@ -81,14 +82,7 @@ class VisitorController extends Controller
             $request->type === 'visitor' &&
             $request->hasFile('photo')
         ) {
-            $photoPath = null;
-
-            if (
-                $request->type === 'visitor' &&
-                $request->hasFile('photo')
-            ) {
-                $photoPath = $request->file('photo')->store('visitor-photos');
-            }
+            $photoPath = $request->file('photo')->store('visitor-photos');
         }
 
         if ($request->office_id === 'others') {
@@ -127,6 +121,7 @@ class VisitorController extends Controller
         ]);
 
         $office = Office::findOrFail($request->office_id);
+
         $isRegistrar = strtoupper($office->abbreviation) === 'RO';
         $purpose = $isRegistrar ? $request->purpose : 'Enrollment';
 
@@ -143,53 +138,101 @@ class VisitorController extends Controller
                 ->withInput();
         }
 
-        $today = now()->toDateString();
+        $visitor = DB::transaction(function () use (
+            $request,
+            $office,
+            $purpose,
+            $photoPath,
+            $isRegistrar
+        ) {
+            $today = now()->toDateString();
 
-        $lastQueue = Visitor::where('office_id', $office->id)
-            ->whereDate('created_at', $today)
-            ->max('queue_number');
+            $lastQueue = Visitor::where('office_id', $office->id)
+                ->whereDate('created_at', $today)
+                ->max('queue_number');
 
-        $queueNumber = ($lastQueue ?? 0) + 1;
+            $queueNumber = ($lastQueue ?? 0) + 1;
 
-        $prefix = $request->type === 'student' ? 'ST' : 'VS';
-        $characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            // Normalize the office abbreviation.
+            $officePrefix = strtoupper(
+                preg_replace(
+                    '/[^A-Z0-9]/',
+                    '',
+                    strtoupper($office->abbreviation)
+                )
+            );
 
-        do {
-            $suffix = '';
-
-            for ($i = 0; $i < 4; $i++) {
-                $suffix .= $characters[random_int(0, strlen($characters) - 1)];
+            // Registrar uses separate ticket prefixes by purpose.
+            if ($isRegistrar) {
+                $ticketPrefix = match ($purpose) {
+                    'enrollment' => 'RO-E',
+                    'document_request' => 'RO-D',
+                    default => throw new \InvalidArgumentException(
+                        'Invalid Registrar purpose.'
+                    ),
+                };
+            } else {
+                $ticketPrefix = $officePrefix;
             }
 
-            $ticketNumber = "{$prefix}-{$suffix}";
-        } while (
-            Visitor::whereDate('created_at', $today)
-            ->where('ticket_number', $ticketNumber)
-            ->exists()
-        );
+            // Create today's counter if it does not exist.
+            DB::table('daily_ticket_sequences')->insertOrIgnore([
+                'office_id' => $office->id,
+                'ticket_prefix' => $ticketPrefix,
+                'ticket_date' => $today,
+                'last_number' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
 
-        $visitor = Visitor::create([
-            'name' => $request->name,
-            'contact_number' => $request->contact_number,
-            'id_number' => $request->id_number,
-            'photo_path' => $photoPath,
-            'type' => $request->type,
-            'purpose' => $purpose,
-            'course_id' => $request->type === 'student'
-                ? $request->course_id
-                : null,
-            'office_id' => $office->id,
-            'other_office' => null,
-            'previous_office_id' => null,
-            'queue_number' => $queueNumber,
-            'ticket_number' => $ticketNumber,
-            'status' => 'waiting',
-            'presence_status' => $request->type === 'visitor' ? 'in' : null,
-            'in_at' => $request->type === 'visitor' ? now() : null,
-            'out_at' => null,
-            'priority' => (bool) $request->priority,
-            'cashier_id' => null,
-        ]);
+            // Lock the counter row before incrementing it.
+            $sequence = DB::table('daily_ticket_sequences')
+                ->where('office_id', $office->id)
+                ->where('ticket_prefix', $ticketPrefix)
+                ->where('ticket_date', $today)
+                ->lockForUpdate()
+                ->first();
+
+            $nextNumber = ((int) $sequence->last_number) + 1;
+
+            DB::table('daily_ticket_sequences')
+                ->where('id', $sequence->id)
+                ->update([
+                    'last_number' => $nextNumber,
+                    'updated_at' => now(),
+                ]);
+
+            // Format the ticket number.
+            $formattedNumber = sprintf('%03d', $nextNumber);
+
+            $ticketNumber = $isRegistrar
+                ? $ticketPrefix . $formattedNumber
+                : $ticketPrefix . '-' . $formattedNumber;
+
+            // Save the visitor with the generated ticket.
+            return Visitor::create([
+                'name' => $request->name,
+                'contact_number' => $request->contact_number,
+                'id_number' => $request->id_number,
+                'photo_path' => $photoPath,
+                'type' => $request->type,
+                'purpose' => $purpose,
+                'course_id' => $request->type === 'student'
+                    ? $request->course_id
+                    : null,
+                'office_id' => $office->id,
+                'other_office' => null,
+                'previous_office_id' => null,
+                'queue_number' => $queueNumber,
+                'ticket_number' => $ticketNumber,
+                'status' => 'waiting',
+                'presence_status' => $request->type === 'visitor' ? 'in' : null,
+                'in_at' => $request->type === 'visitor' ? now() : null,
+                'out_at' => null,
+                'priority' => (bool) $request->priority,
+                'cashier_id' => null,
+            ]);
+        });
 
         event(new QueueUpdated(
             $office->id,

@@ -15,6 +15,20 @@ document.addEventListener("DOMContentLoaded", () => {
             ? Number(window.staffOfficeId)
             : null;
 
+    const escapeHtml = (value) => {
+        return String(value ?? "—").replace(/[&<>"']/g, (char) => {
+            const entities = {
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#039;",
+            };
+
+            return entities[char];
+        });
+    };
+
     document.querySelectorAll(".infoBtn").forEach((btn) => {
         btn.addEventListener("click", () => {
             const tickets = JSON.parse(btn.dataset.tickets || "[]");
@@ -36,15 +50,24 @@ document.addEventListener("DOMContentLoaded", () => {
             const isOtherRegistration =
                 registrationOfficeId === null;
 
-            mName.textContent =
-                btn.dataset.name || "—";
-
-            mContact.textContent =
-                btn.dataset.contact || "—";
+            mName.textContent = btn.dataset.name || "—";
+            mContact.textContent = btn.dataset.contact || "—";
 
             timelineEl.innerHTML = "";
 
             const events = [];
+
+            const sortedTransfers = [...transfers].sort(
+                (a, b) =>
+                    new Date(a.transferred_at) -
+                    new Date(b.transferred_at)
+            );
+
+            const sortedTickets = [...tickets].sort(
+                (a, b) =>
+                    new Date(a.created_at) -
+                    new Date(b.created_at)
+            );
 
             if (isOtherRegistration) {
                 events.push({
@@ -59,21 +82,31 @@ document.addEventListener("DOMContentLoaded", () => {
                     !isDepartmentUser ||
                     registrationOfficeId === staffOfficeId
                 ) {
-                    const firstTicket = tickets[0];
+                    const firstTransfer = sortedTransfers[0];
+                    const firstTicket = sortedTickets[0];
 
-                    if (firstTicket) {
+                    const registrationTicket =
+                        firstTransfer?.from_ticket_number ??
+                        firstTicket?.ticket_number ??
+                        null;
+
+                    const registrationDate =
+                        firstTicket?.created_at ||
+                        btn.dataset.createdAt ||
+                        new Date().toISOString();
+
+                    if (registrationTicket) {
                         events.push({
                             type: "registered",
-                            date: firstTicket.created_at,
-                            ticket: firstTicket.ticket_number,
-                            queue: firstTicket.queue_number,
+                            date: registrationDate,
+                            ticket: registrationTicket,
                             office: registrationOffice,
                             officeId: registrationOfficeId,
                         });
                     }
                 }
 
-                transfers.forEach((transfer) => {
+                sortedTransfers.forEach((transfer) => {
                     const fromOfficeId =
                         Number(transfer.from_office_id);
 
@@ -98,6 +131,10 @@ document.addEventListener("DOMContentLoaded", () => {
                             transfer.from_office?.name ?? "—",
                         toOffice:
                             transfer.to_office?.name ?? "—",
+                        fromTicket:
+                            transfer.from_ticket_number ?? null,
+                        toTicket:
+                            transfer.to_ticket_number ?? null,
                         transferredBy:
                             transfer.transferred_by?.name ??
                             "Unknown",
@@ -106,9 +143,9 @@ document.addEventListener("DOMContentLoaded", () => {
                     });
                 });
 
-                if (tickets.length) {
+                if (sortedTickets.length) {
                     const final =
-                        tickets[tickets.length - 1];
+                        sortedTickets[sortedTickets.length - 1];
 
                     const finalOfficeId =
                         final.office_id !== null &&
@@ -143,35 +180,28 @@ document.addEventListener("DOMContentLoaded", () => {
             );
 
             events.forEach((event, index) => {
-                const isLast =
-                    index === events.length - 1;
+                const isLast = index === events.length - 1;
 
-                const date =
-                    new Date(event.date).toLocaleString(
-                        "en-PH",
-                        {
-                            dateStyle: "medium",
-                            timeStyle: "short",
-                        }
-                    );
+                const date = new Date(event.date).toLocaleString(
+                    "en-PH",
+                    {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                    }
+                );
 
                 let dotColor = "#9ca3af";
                 let title = "";
                 let content = "";
 
-                if (
-                    event.type ===
-                    "other_registered"
-                ) {
+                if (event.type === "other_registered") {
                     dotColor = "#9ca3af";
                     title = "Registration Recorded";
 
                     content = `
                         <div class="text-sm text-gray-700">
                             Office visited:
-                            <strong>
-                                ${event.office}
-                            </strong>
+                            <strong>${escapeHtml(event.office)}</strong>
                         </div>
 
                         <div class="text-xs text-gray-500 mt-1">
@@ -180,49 +210,50 @@ document.addEventListener("DOMContentLoaded", () => {
                     `;
                 }
 
-                if (
-                    event.type ===
-                    "registered"
-                ) {
+                if (event.type === "registered") {
                     dotColor = "#9ca3af";
                     title = "Registered";
 
                     content = `
                         <div class="text-sm text-gray-700">
-                            <strong>
-                                ${event.ticket}
-                            </strong>
+                            <strong>${escapeHtml(event.ticket)}</strong>
                         </div>
 
                         <div class="text-xs text-gray-500 mt-1">
-                            ${event.office}
+                            ${escapeHtml(event.office)}
                         </div>
                     `;
                 }
 
-                if (
-                    event.type ===
-                    "transferred"
-                ) {
+                if (event.type === "transferred") {
                     dotColor = "#3b82f6";
                     title = "Transferred";
 
+                    const ticketChange =
+                        event.fromTicket && event.toTicket
+                            ? `
+                                <div class="mt-2 inline-flex flex-wrap items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800">
+                                    <span>${escapeHtml(event.fromTicket)}</span>
+                                    <span class="text-blue-400">→</span>
+                                    <span>${escapeHtml(event.toTicket)}</span>
+                                </div>
+                            `
+                            : "";
+
                     content = `
                         <div class="text-sm text-gray-700">
-                            ${event.fromOffice}
+                            ${escapeHtml(event.fromOffice)}
 
-                            <span class="mx-2 text-gray-400">
-                                →
-                            </span>
+                            <span class="mx-2 text-gray-400">→</span>
 
-                            ${event.toOffice}
+                            ${escapeHtml(event.toOffice)}
                         </div>
 
-                        <div class="text-xs text-gray-500 mt-1">
+                        ${ticketChange}
+
+                        <div class="text-xs text-gray-500 mt-2">
                             Transferred by:
-                            <strong>
-                                ${event.transferredBy}
-                            </strong>
+                            <strong>${escapeHtml(event.transferredBy)}</strong>
                         </div>
                     `;
                 }
@@ -233,20 +264,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
                     content = `
                         <div class="text-sm text-gray-700">
-                            <strong>
-                                ${event.ticket}
-                            </strong>
+                            <strong>${escapeHtml(event.ticket)}</strong>
                         </div>
 
                         <div class="text-xs text-gray-500 mt-1">
-                            ${event.office}
+                            ${escapeHtml(event.office)}
                         </div>
 
                         <div class="text-xs text-gray-500 mt-1">
                             Completed by:
-                            <strong>
-                                ${event.cashier ?? "—"}
-                            </strong>
+                            <strong>${escapeHtml(event.cashier)}</strong>
                         </div>
                     `;
                 }
@@ -257,20 +284,16 @@ document.addEventListener("DOMContentLoaded", () => {
 
                     content = `
                         <div class="text-sm text-gray-700">
-                            <strong>
-                                ${event.ticket}
-                            </strong>
+                            <strong>${escapeHtml(event.ticket)}</strong>
                         </div>
 
                         <div class="text-xs text-gray-500 mt-1">
-                            ${event.office}
+                            ${escapeHtml(event.office)}
                         </div>
 
                         <div class="text-xs text-gray-500 mt-1">
                             Handled by:
-                            <strong>
-                                ${event.cashier ?? "—"}
-                            </strong>
+                            <strong>${escapeHtml(event.cashier)}</strong>
                         </div>
                     `;
                 }
@@ -291,9 +314,7 @@ document.addEventListener("DOMContentLoaded", () => {
                             ${
                                 !isLast
                                     ? `
-                                        <div
-                                            class="w-0.5 bg-gray-300 flex-1 mt-3"
-                                        ></div>
+                                        <div class="w-0.5 bg-gray-300 flex-1 mt-3"></div>
                                     `
                                     : ""
                             }
@@ -306,7 +327,7 @@ document.addEventListener("DOMContentLoaded", () => {
                                 </div>
 
                                 <div class="text-xs text-gray-500 mt-1">
-                                    ${date}
+                                    ${escapeHtml(date)}
                                 </div>
 
                                 <div class="mt-3">

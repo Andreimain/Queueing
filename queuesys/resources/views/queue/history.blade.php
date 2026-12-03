@@ -17,7 +17,6 @@
     <div class="py-8">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
-            {{-- Search and Filters --}}
             <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
                 <div class="mb-4">
                     <h3 class="font-bold text-gray-900">Search and Filter</h3>
@@ -83,7 +82,6 @@
                 </form>
             </section>
 
-            {{-- History Table --}}
             <section class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
                 <div class="flex flex-col gap-2 border-b border-gray-100 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                     <div>
@@ -142,6 +140,8 @@
                                                 'transferred_at' => $transfer->transferred_at,
                                                 'from_queue_number' => $transfer->from_queue_number,
                                                 'to_queue_number' => $transfer->to_queue_number,
+                                                'from_ticket_number' => $transfer->from_ticket_number,
+                                                'to_ticket_number' => $transfer->to_ticket_number,
                                                 'from_office_id' => $transfer->from_office_id,
                                                 'to_office_id' => $transfer->to_office_id,
                                                 'from_office' => [
@@ -277,7 +277,6 @@
                     </table>
                 </div>
 
-                {{-- Pagination --}}
                 @if ($history->hasPages())
                     <div class="border-t border-gray-100 px-5 py-4 sm:px-6">
                         {{ $history->links() }}
@@ -288,13 +287,11 @@
         </div>
     </div>
 
-    {{-- Visitor Info Modal --}}
     <div id="infoModal"
         class="fixed inset-0 z-50 hidden items-center justify-center bg-gray-950/60 p-4 backdrop-blur-sm">
 
         <div class="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
 
-            {{-- Modal Header --}}
             <div class="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white px-6 py-5">
                 <div>
                     <p class="text-xs font-semibold uppercase tracking-wider text-emerald-600">
@@ -317,29 +314,24 @@
             </div>
 
             <div class="p-6">
-
-                {{-- Basic Information --}}
                 <div class="rounded-xl border border-gray-200 bg-gray-50 p-5">
                     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div>
                             <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">
                                 Visitor Name
                             </p>
-                            <p id="mName" class="mt-1 font-semibold text-gray-900">
-                            </p>
+                            <p id="mName" class="mt-1 font-semibold text-gray-900"></p>
                         </div>
 
                         <div>
                             <p class="text-xs font-semibold uppercase tracking-wider text-gray-400">
                                 Contact Number
                             </p>
-                            <p id="mContact" class="mt-1 font-semibold text-gray-900">
-                            </p>
+                            <p id="mContact" class="mt-1 font-semibold text-gray-900"></p>
                         </div>
                     </div>
                 </div>
 
-                {{-- Ticket Timeline --}}
                 <div class="mt-6">
                     <div class="mb-5">
                         <h4 class="font-bold text-gray-900">
@@ -354,7 +346,6 @@
                 </div>
             </div>
 
-            {{-- Modal Footer --}}
             <div class="border-t border-gray-100 bg-gray-50 px-6 py-4">
                 <button type="button"
                     onclick="document.getElementById('closeModal').click()"

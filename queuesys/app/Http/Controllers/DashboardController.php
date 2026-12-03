@@ -10,6 +10,43 @@ use Illuminate\Support\Facades\Auth;
 
 class DashboardController extends Controller
 {
+    private function staffWaitingQuery(User $user, string $today)
+    {
+        $query = Visitor::where('office_id', $user->office_id)
+            ->whereDate('created_at', $today)
+            ->where('status', 'waiting');
+
+        $office = $user->office;
+
+        if (!$office || strtoupper($office->abbreviation) !== 'RO') {
+            return $query;
+        }
+
+        $handle = $user->handle ?: 'Enrollment';
+
+        $purposeValues = $handle === 'Document Request'
+            ? ['Document Request', 'document_request']
+            : ['Enrollment', 'enrollment'];
+
+        $query->whereIn('purpose', $purposeValues);
+
+        if ($handle === 'Enrollment') {
+            $assignedCourseIds = $user->courses()
+                ->pluck('courses.id');
+
+            $query->where(function ($q) use ($assignedCourseIds) {
+                $q->where('type', 'visitor')
+                    ->orWhere(function ($studentQuery) use ($assignedCourseIds) {
+                        $studentQuery
+                            ->where('type', 'student')
+                            ->whereIn('course_id', $assignedCourseIds);
+                    });
+            });
+        }
+
+        return $query;
+    }
+
     public function index()
     {
         $today = now()->toDateString();
@@ -29,7 +66,6 @@ class DashboardController extends Controller
                 ->where('status', 'waiting');
         }])->get();
 
-        // Initial staff dashboard values
         $currentServing = null;
         $waitingCount = 0;
         $skippedCount = 0;
@@ -46,9 +82,7 @@ class DashboardController extends Controller
                 ->latest('updated_at')
                 ->first();
 
-            $waitingCount = Visitor::where('office_id', $user->office_id)
-                ->whereDate('created_at', $today)
-                ->where('status', 'waiting')
+            $waitingCount = $this->staffWaitingQuery($user, $today)
                 ->count();
 
             $skippedCount = Visitor::where('office_id', $user->office_id)
@@ -97,7 +131,8 @@ class DashboardController extends Controller
 
     public function staffData()
     {
-        $office = Auth::user()->office;
+        $user = Auth::user();
+        $office = $user->office;
 
         if (!$office) {
             return response()->json(['error' => 'No office assigned'], 404);
@@ -111,9 +146,7 @@ class DashboardController extends Controller
             ->latest('updated_at')
             ->first();
 
-        $waitingCount = Visitor::where('office_id', $office->id)
-            ->whereDate('created_at', $today)
-            ->where('status', 'waiting')
+        $waitingCount = $this->staffWaitingQuery($user, $today)
             ->count();
 
         $skippedCount = Visitor::where('office_id', $office->id)

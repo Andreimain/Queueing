@@ -15,7 +15,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 
 class OfficeQueueController extends Controller
 {
-    // Ensure staff can only access their office
+
     private function authorizeOffice($officeId)
     {
         $office = Office::findOrFail($officeId);
@@ -48,21 +48,21 @@ class OfficeQueueController extends Controller
         }
     }
 
-    // Show queue: all serving visitors + waiting list
+
     public function index($officeId)
     {
         $office = $this->authorizeOffice($officeId);
         $today = now()->toDateString();
         $user = Auth::user();
 
-        // All visitors currently being served
+
         $serving = Visitor::with('cashier')
             ->where('office_id', $office->id)
             ->whereDate('created_at', $today)
             ->where('status', 'serving')
             ->get();
 
-        // Waiting visitors
+
         $waitingQuery = Visitor::where('office_id', $office->id)
             ->whereDate('created_at', $today)
             ->where('status', 'waiting');
@@ -94,8 +94,8 @@ class OfficeQueueController extends Controller
         }
 
         $waiting = $waitingQuery
-            ->orderByDesc('priority')
             ->orderBy('queue_number')
+            ->orderBy('id')
             ->get();
 
         $allOffices = Office::with('users')->get();
@@ -108,7 +108,7 @@ class OfficeQueueController extends Controller
         ));
     }
 
-    // Assign the next waiting visitor to the logged-in cashier
+
     public function next($officeId)
     {
         $this->authorizeQueueAction();
@@ -118,7 +118,7 @@ class OfficeQueueController extends Controller
             $cashierId = Auth::id();
             $user = Auth::user();
 
-            // Check if this cashier is already serving someone
+
             $alreadyServing = Visitor::where('office_id', $office->id)
                 ->whereDate('created_at', $today)
                 ->where('status', 'serving')
@@ -132,17 +132,11 @@ class OfficeQueueController extends Controller
                 ];
             }
 
-            // Get waiting visitors
+
             $nextQuery = Visitor::where('office_id', $office->id)
                 ->whereDate('created_at', $today)
                 ->where('status', 'waiting');
 
-            /*
-             * Registrar filtering:
-             * - Visitors can be served by any Registrar staff.
-             * - Students can only be served if their course
-             *   is assigned to the logged-in Registrar staff.
-             */
             if (
                 $user &&
                 $user->isStaff() &&
@@ -169,10 +163,10 @@ class OfficeQueueController extends Controller
                 }
             }
 
-            // Priority first, then FIFO
+
             $next = $nextQuery
-                ->orderByDesc('priority')
                 ->orderBy('queue_number')
+                ->orderBy('id')
                 ->first();
 
             if (!$next) {
@@ -182,7 +176,7 @@ class OfficeQueueController extends Controller
                 ];
             }
 
-            // Serve the visitor
+
             $next->update([
                 'status' => 'serving',
                 'cashier_id' => $cashierId,
@@ -226,7 +220,7 @@ class OfficeQueueController extends Controller
             $serving->update(['status' => 'done']);
             $this->broadcastMonitorUpdate($office->id);
 
-            // Update office priority counter
+
             if ($wasPriority) {
                 $office->priority_counter = 0;
             } else {
@@ -243,7 +237,7 @@ class OfficeQueueController extends Controller
             : back()->with('error', $result['message']);
     }
 
-    // Skip a visitor (either selected or currently served by this cashier)
+
     public function markSkip(Request $request, $officeId)
     {
         $this->authorizeQueueAction();
@@ -279,7 +273,7 @@ class OfficeQueueController extends Controller
                 ];
             }
 
-            // Skip visitor currently served by this cashier
+
             $serving = Visitor::where('office_id', $office->id)
                 ->whereDate('created_at', $today)
                 ->where('status', 'serving')
@@ -309,7 +303,7 @@ class OfficeQueueController extends Controller
             : back()->with('error', $result['message']);
     }
 
-    // Show all skipped visitors (filter by office if staff)
+
     public function viewSkippedAll(Request $request)
     {
         $today = now()->toDateString();
@@ -355,44 +349,108 @@ class OfficeQueueController extends Controller
         );
     }
 
-    // Restore skipped visitors to waiting queue
+
     public function restoreSkipped(Request $request)
     {
         $this->authorizeQueueAction();
-        $ids = array_filter(
-            explode(',', $request->input('selected_ids'))
-        );
 
-        $query = Visitor::whereIn('id', $ids)
-            ->where('status', 'skipped');
+        $ids = collect(explode(',', (string) $request->input('selected_ids')))
+            ->map(fn ($id) => (int) trim($id))
+            ->filter(fn ($id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        if (empty($ids)) {
+            return back()->with('error', 'Please select at least one skipped visitor.');
+        }
 
         $user = Auth::user();
+        $today = now()->toDateString();
 
-        if ($user && method_exists($user, 'isStaff') && $user->isStaff()) {
-            $query->where('office_id', $user->office_id);
+        $result = DB::transaction(function () use ($ids, $user, $today) {
+            $selectedQuery = Visitor::whereIn('id', $ids)
+                ->whereDate('created_at', $today)
+                ->where('status', 'skipped');
+
+            if ($user && $user->isStaff()) {
+                $selectedQuery->where('office_id', $user->office_id);
+            }
+
+            $selected = $selectedQuery
+                ->orderBy('queue_number')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($selected->isEmpty()) {
+                return [
+                    'success' => false,
+                    'message' => 'No valid skipped visitors found to restore.',
+                    'office_ids' => collect(),
+                ];
+            }
+
+            $officeIds = $selected->pluck('office_id')->unique()->values();
+            $restoredCount = 0;
+
+            foreach ($officeIds as $officeId) {
+                $restoring = $selected
+                    ->where('office_id', $officeId)
+                    ->values();
+
+                $waiting = Visitor::where('office_id', $officeId)
+                    ->whereDate('created_at', $today)
+                    ->where('status', 'waiting')
+                    ->orderBy('queue_number')
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                $queue = $waiting->all();
+                $insertAt = intdiv(count($queue), 2);
+
+                array_splice($queue, $insertAt, 0, $restoring->all());
+
+                $queueItems = collect($queue);
+                $startNumber = (int) ($queueItems->min('queue_number') ?? 1);
+
+                foreach ($queue as $index => $visitor) {
+                    $newQueueNumber = $startNumber + $index;
+                    $update = ['queue_number' => $newQueueNumber];
+
+                    if ($restoring->contains('id', $visitor->id)) {
+                        $update['status'] = 'waiting';
+                        $restoredCount++;
+                    }
+
+                    if (
+                        $visitor->queue_number !== $newQueueNumber ||
+                        $visitor->status === 'skipped'
+                    ) {
+                        $visitor->update($update);
+                    }
+                }
+            }
+
+            return [
+                'success' => true,
+                'message' => "{$restoredCount} visitor(s) restored to the middle of the queue.",
+                'office_ids' => $officeIds,
+            ];
+        });
+
+        if (!$result['success']) {
+            return back()->with('error', $result['message']);
         }
 
-        $visitors = $query->get();
-
-        foreach ($visitors as $visitor) {
-            $visitor->update([
-                'status' => 'waiting',
-            ]);
-        }
-
-        $officeIds = $visitors
-            ->pluck('office_id')
-            ->unique();
-
-        foreach ($officeIds as $officeId) {
+        foreach ($result['office_ids'] as $officeId) {
             $this->broadcastMonitorUpdate($officeId);
         }
 
-        return back()->with(
-            'success',
-            'Selected visitors restored to the end of the queue.'
-        );
+        return back()->with('success', $result['message']);
     }
+
 
     public function swapSkipped(Request $request)
     {
@@ -481,7 +539,6 @@ class OfficeQueueController extends Controller
         $targetOffice = Office::findOrFail($request->new_office_id);
 
         if ($targetOffice->id === $currentOffice->id) {
-
             if (!$request->new_cashier_id) {
                 return back()->with(
                     'error',
@@ -494,17 +551,11 @@ class OfficeQueueController extends Controller
                 ->first();
 
             if (!$newStaff) {
-                return back()->with(
-                    'error',
-                    'Invalid staff member selected.'
-                );
+                return back()->with('error', 'Invalid staff member selected.');
             }
 
             if ($newStaff->id === auth()->id()) {
-                return back()->with(
-                    'error',
-                    'You cannot transfer the visitor to yourself.'
-                );
+                return back()->with('error', 'You cannot transfer the visitor to yourself.');
             }
 
             if (strtoupper($currentOffice->abbreviation) === 'RO') {
@@ -539,10 +590,7 @@ class OfficeQueueController extends Controller
                 );
             }
 
-            $visitor->update([
-                'cashier_id' => $newStaff->id,
-            ]);
-
+            $visitor->update(['cashier_id' => $newStaff->id]);
             $this->broadcastMonitorUpdate($currentOffice->id);
 
             return response()->json([
@@ -551,31 +599,50 @@ class OfficeQueueController extends Controller
             ]);
         }
 
-        $today = now()->toDateString();
+        $transferData = DB::transaction(function () use (
+            $visitor,
+            $currentOffice,
+            $targetOffice
+        ) {
+            $today = now()->toDateString();
 
-        $lastQueue = Visitor::where('office_id', $targetOffice->id)
-            ->whereDate('created_at', $today)
-            ->max('queue_number');
+            $lastQueue = Visitor::where('office_id', $targetOffice->id)
+                ->whereDate('created_at', $today)
+                ->max('queue_number');
 
-        $nextQueue = ($lastQueue ?? 0) + 1;
+            $nextQueue = ($lastQueue ?? 0) + 1;
+            $fromTicketNumber = $visitor->ticket_number;
+            $toTicketNumber = $this->nextDailyTicketNumber(
+                $targetOffice,
+                $visitor->purpose
+            );
 
-        VisitorTransfer::create([
-            'visitor_id' => $visitor->id,
-            'from_office_id' => $currentOffice->id,
-            'to_office_id' => $targetOffice->id,
-            'from_queue_number' => $visitor->queue_number,
-            'to_queue_number' => $nextQueue,
-            'transferred_by' => auth()->id(),
-            'transferred_at' => now(),
-        ]);
+            VisitorTransfer::create([
+                'visitor_id' => $visitor->id,
+                'from_office_id' => $currentOffice->id,
+                'to_office_id' => $targetOffice->id,
+                'from_queue_number' => $visitor->queue_number,
+                'to_queue_number' => $nextQueue,
+                'from_ticket_number' => $fromTicketNumber,
+                'to_ticket_number' => $toTicketNumber,
+                'transferred_by' => auth()->id(),
+                'transferred_at' => now(),
+            ]);
 
-        $visitor->update([
-            'office_id' => $targetOffice->id,
-            'previous_office_id' => $currentOffice->id,
-            'queue_number' => $nextQueue,
-            'status' => 'waiting',
-            'cashier_id' => null,
-        ]);
+            $visitor->update([
+                'office_id' => $targetOffice->id,
+                'previous_office_id' => $currentOffice->id,
+                'queue_number' => $nextQueue,
+                'ticket_number' => $toTicketNumber,
+                'status' => 'waiting',
+                'cashier_id' => null,
+            ]);
+
+            return [
+                'ticket_number' => $toTicketNumber,
+                'queue_number' => $nextQueue,
+            ];
+        });
 
         $this->broadcastMonitorUpdate($currentOffice->id);
         $this->broadcastMonitorUpdate($targetOffice->id);
@@ -583,15 +650,73 @@ class OfficeQueueController extends Controller
         if ($request->ajax()) {
             return response()->json([
                 'success' => true,
-                'new_ticket' => $visitor->ticket_number,
+                'new_ticket' => $transferData['ticket_number'],
                 'message' => "Visitor transferred to {$targetOffice->name}.",
             ]);
         }
 
         return back()->with(
             'success',
-            "Visitor transferred to {$targetOffice->name}. Ticket remains {$visitor->ticket_number}."
+            "Visitor transferred to {$targetOffice->name}. New ticket: {$transferData['ticket_number']}."
         );
+    }
+
+    private function nextDailyTicketNumber(Office $office, ?string $purpose = null): string
+    {
+        $officePrefix = strtoupper(
+            preg_replace('/[^A-Z0-9]/', '', strtoupper($office->abbreviation))
+        );
+
+        if ($officePrefix === '') {
+            throw new \InvalidArgumentException('The office abbreviation is required.');
+        }
+
+        if ($officePrefix === 'RO') {
+            $normalizedPurpose = strtolower(
+                str_replace(' ', '_', trim((string) $purpose))
+            );
+
+            $ticketPrefix = match ($normalizedPurpose) {
+                'enrollment' => 'RO-E',
+                'document_request' => 'RO-D',
+                default => throw new \InvalidArgumentException('Invalid Registrar purpose.'),
+            };
+        } else {
+            $ticketPrefix = $officePrefix;
+        }
+
+        $ticketDate = now()->toDateString();
+
+        DB::table('daily_ticket_sequences')->insertOrIgnore([
+            'office_id' => $office->id,
+            'ticket_prefix' => $ticketPrefix,
+            'ticket_date' => $ticketDate,
+            'last_number' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $sequence = DB::table('daily_ticket_sequences')
+            ->where('office_id', $office->id)
+            ->where('ticket_prefix', $ticketPrefix)
+            ->where('ticket_date', $ticketDate)
+            ->lockForUpdate()
+            ->first();
+
+        $nextNumber = ((int) $sequence->last_number) + 1;
+
+        DB::table('daily_ticket_sequences')
+            ->where('id', $sequence->id)
+            ->update([
+                'last_number' => $nextNumber,
+                'updated_at' => now(),
+            ]);
+
+        $formattedNumber = sprintf('%03d', $nextNumber);
+
+        return $officePrefix === 'RO'
+            ? $ticketPrefix . $formattedNumber
+            : $ticketPrefix . '-' . $formattedNumber;
     }
 
     public function history(Request $request)
@@ -907,11 +1032,55 @@ class OfficeQueueController extends Controller
             method_exists($user, 'isAdmin') &&
             $user->isAdmin();
 
+        $isRegistrarStaff = $user &&
+            method_exists($user, 'isStaff') &&
+            $user->isStaff() &&
+            $user->office &&
+            strtoupper($user->office->abbreviation) === 'RO';
+
+        $handle = $isRegistrarStaff
+            ? ($user->handle ?: 'Enrollment')
+            : null;
+
+        $purposeValues = $handle === 'Document Request'
+            ? ['Document Request', 'document_request']
+            : ['Enrollment', 'enrollment'];
+
+        $assignedCourseIds = $isRegistrarStaff && $handle === 'Enrollment'
+            ? $user->courses()->pluck('courses.id')
+            : collect();
+
+        $applyRegistrarFilter = function ($query) use (
+            $isRegistrarStaff,
+            $handle,
+            $purposeValues,
+            $assignedCourseIds
+        ) {
+            if (!$isRegistrarStaff) {
+                return $query;
+            }
+
+            $query->whereIn('purpose', $purposeValues);
+
+            if ($handle === 'Enrollment') {
+                $query->where(function ($q) use ($assignedCourseIds) {
+                    $q->where('type', 'visitor')
+                        ->orWhere(function ($studentQuery) use ($assignedCourseIds) {
+                            $studentQuery
+                                ->where('type', 'student')
+                                ->whereIn('course_id', $assignedCourseIds);
+                        });
+                });
+            }
+
+            return $query;
+        };
+
         if ($isStaffOrHead) {
 
             $officeId = $user->office_id;
 
-            $officeTickets = Visitor::where(
+            $officeTicketsQuery = Visitor::where(
                 'office_id',
                 $officeId
             )
@@ -919,10 +1088,12 @@ class OfficeQueueController extends Controller
                 ->whereBetween(
                     'created_at',
                     [$periodStart, $periodEnd]
-                )
-                ->get();
+                );
 
-            $transferredTickets = VisitorTransfer::where(
+            $applyRegistrarFilter($officeTicketsQuery);
+            $officeTickets = $officeTicketsQuery->get();
+
+            $transferredTicketsQuery = VisitorTransfer::where(
                 'from_office_id',
                 $officeId
             )
@@ -935,8 +1106,15 @@ class OfficeQueueController extends Controller
                     'transferred_at',
                     [$periodStart, $periodEnd]
                 )
-                ->with('visitor')
-                ->get();
+                ->with('visitor');
+
+            if ($isRegistrarStaff) {
+                $transferredTicketsQuery->whereHas('visitor', function ($visitorQuery) use ($applyRegistrarFilter) {
+                    $applyRegistrarFilter($visitorQuery);
+                });
+            }
+
+            $transferredTickets = $transferredTicketsQuery->get();
 
             $totalTickets =
                 $officeTickets->count() +
@@ -993,7 +1171,7 @@ class OfficeQueueController extends Controller
                         ->copy()
                         ->endOfDay();
 
-                    $normalCount = Visitor::where(
+                    $normalCountQuery = Visitor::where(
                         'office_id',
                         $officeId
                     )
@@ -1001,18 +1179,27 @@ class OfficeQueueController extends Controller
                         ->whereBetween(
                             'created_at',
                             [$dayStart, $dayEnd]
-                        )
-                        ->count();
+                        );
 
-                    $transferCount = VisitorTransfer::where(
+                    $applyRegistrarFilter($normalCountQuery);
+                    $normalCount = $normalCountQuery->count();
+
+                    $transferCountQuery = VisitorTransfer::where(
                         'from_office_id',
                         $officeId
                     )
                         ->whereBetween(
                             'transferred_at',
                             [$dayStart, $dayEnd]
-                        )
-                        ->count();
+                        );
+
+                    if ($isRegistrarStaff) {
+                        $transferCountQuery->whereHas('visitor', function ($visitorQuery) use ($applyRegistrarFilter) {
+                            $applyRegistrarFilter($visitorQuery);
+                        });
+                    }
+
+                    $transferCount = $transferCountQuery->count();
 
                     $labels[] = $current->format('M j');
 
@@ -1046,7 +1233,7 @@ class OfficeQueueController extends Controller
                             ->endOfDay();
                     }
 
-                    $normalCount = Visitor::where(
+                    $normalCountQuery = Visitor::where(
                         'office_id',
                         $officeId
                     )
@@ -1054,18 +1241,27 @@ class OfficeQueueController extends Controller
                         ->whereBetween(
                             'created_at',
                             [$weekStart, $weekEnd]
-                        )
-                        ->count();
+                        );
 
-                    $transferCount = VisitorTransfer::where(
+                    $applyRegistrarFilter($normalCountQuery);
+                    $normalCount = $normalCountQuery->count();
+
+                    $transferCountQuery = VisitorTransfer::where(
                         'from_office_id',
                         $officeId
                     )
                         ->whereBetween(
                             'transferred_at',
                             [$weekStart, $weekEnd]
-                        )
-                        ->count();
+                        );
+
+                    if ($isRegistrarStaff) {
+                        $transferCountQuery->whereHas('visitor', function ($visitorQuery) use ($applyRegistrarFilter) {
+                            $applyRegistrarFilter($visitorQuery);
+                        });
+                    }
+
+                    $transferCount = $transferCountQuery->count();
 
                     $labels[] = "Week {$week}";
 
