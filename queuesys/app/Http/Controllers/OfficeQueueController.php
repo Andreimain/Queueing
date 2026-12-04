@@ -1152,6 +1152,40 @@ class OfficeQueueController extends Controller
                 })
                 ->count();
 
+            $dailyBreakdown = [];
+
+            if ($range === 'weekly') {
+                $currentDay = $periodStart->copy()->startOfDay();
+
+                while ($currentDay->lte($periodEnd)) {
+                    $dateKey = $currentDay->toDateString();
+                    $dayTickets = $officeTickets->filter(
+                        fn ($ticket) => $ticket->created_at->toDateString() === $dateKey
+                    );
+                    $dayTransfers = $transferredTickets->filter(
+                        fn ($transfer) => $transfer->transferred_at &&
+                            Carbon::parse($transfer->transferred_at)->toDateString() === $dateKey
+                    );
+
+                    $dailyBreakdown[] = [
+                        'date' => $dateKey,
+                        'day' => $currentDay->format('l'),
+                        'label' => $currentDay->format('M j, Y'),
+                        'registrations' => 0,
+                        'totalTickets' => $dayTickets->count() + $dayTransfers->count(),
+                        'completed' => $dayTickets->where('status', 'done')->count(),
+                        'skipped' => $dayTickets->where('status', 'skipped')->count(),
+                        'transferred' => $dayTransfers->count(),
+                        'students' => $dayTickets->where('type', 'student')->count() +
+                            $dayTransfers->filter(fn ($transfer) => $transfer->visitor && $transfer->visitor->type === 'student')->count(),
+                        'visitors' => $dayTickets->where('type', 'visitor')->count() +
+                            $dayTransfers->filter(fn ($transfer) => $transfer->visitor && $transfer->visitor->type === 'visitor')->count(),
+                    ];
+
+                    $currentDay->addDay();
+                }
+            }
+
             $labels = [];
             $counts = [];
 
@@ -1305,7 +1339,8 @@ class OfficeQueueController extends Controller
                     'counts',
                     'registrationLabels',
                     'registrationCounts',
-                    'others'
+                    'others',
+                    'dailyBreakdown'
                 )
             )->with(
                 'role',
@@ -1462,6 +1497,37 @@ class OfficeQueueController extends Controller
         $others =
             $otherData->sum('totalRegistrations');
 
+        $dailyBreakdown = [];
+
+        if ($range === 'weekly') {
+            $currentDay = $periodStart->copy()->startOfDay();
+
+            while ($currentDay->lte($periodEnd)) {
+                $dateKey = $currentDay->toDateString();
+                $dayRegistrations = $registrations->filter(
+                    fn ($visitor) => $visitor->created_at->toDateString() === $dateKey
+                );
+                $dayTickets = $dayRegistrations->filter(
+                    fn ($visitor) => $visitor->office_id !== null && $visitor->ticket_number !== null
+                );
+
+                $dailyBreakdown[] = [
+                    'date' => $dateKey,
+                    'day' => $currentDay->format('l'),
+                    'label' => $currentDay->format('M j, Y'),
+                    'registrations' => $dayRegistrations->count(),
+                    'totalTickets' => $dayTickets->count(),
+                    'completed' => $dayTickets->where('status', 'done')->count(),
+                    'skipped' => $dayTickets->where('status', 'skipped')->count(),
+                    'transferred' => $dayTickets->where('status', 'transferred')->count(),
+                    'students' => $dayRegistrations->where('type', 'student')->count(),
+                    'visitors' => $dayRegistrations->where('type', 'visitor')->count(),
+                ];
+
+                $currentDay->addDay();
+            }
+        }
+
         $labels = [];
         $counts = [];
 
@@ -1489,6 +1555,7 @@ class OfficeQueueController extends Controller
             'registrationLabels' => $registrationLabels,
             'registrationCounts' => $registrationCounts,
             'officeData' => $officeData,
+            'dailyBreakdown' => $dailyBreakdown,
         ])->with('role', 'admin');
     }
 

@@ -15,20 +15,20 @@
     @php
         $statCards = $role === 'staff' || $role === 'head'
             ? [
-                ['label' => 'Total Tickets', 'value' => $totalTickets, 'color' => 'gray', 'icon' => 'ticket'],
-                ['label' => 'Completed', 'value' => $completed, 'color' => 'emerald', 'icon' => 'check'],
-                ['label' => 'Skipped', 'value' => $skipped, 'color' => 'amber', 'icon' => 'skip'],
-                ['label' => 'Transferred', 'value' => $transferred, 'color' => 'orange', 'icon' => 'transfer'],
-                ['label' => 'Students', 'value' => $students, 'color' => 'indigo', 'icon' => 'student'],
-                ['label' => 'Visitors', 'value' => $visitorsCount, 'color' => 'blue', 'icon' => 'visitor'],
+                ['label' => 'Total Tickets', 'value' => $totalTickets, 'key' => 'totalTickets', 'color' => 'gray', 'icon' => 'ticket'],
+                ['label' => 'Completed', 'value' => $completed, 'key' => 'completed', 'color' => 'emerald', 'icon' => 'check'],
+                ['label' => 'Skipped', 'value' => $skipped, 'key' => 'skipped', 'color' => 'amber', 'icon' => 'skip'],
+                ['label' => 'Transferred', 'value' => $transferred, 'key' => 'transferred', 'color' => 'orange', 'icon' => 'transfer'],
+                ['label' => 'Students', 'value' => $students, 'key' => 'students', 'color' => 'indigo', 'icon' => 'student'],
+                ['label' => 'Visitors', 'value' => $visitorsCount, 'key' => 'visitors', 'color' => 'blue', 'icon' => 'visitor'],
             ]
             : [
-                ['label' => 'Registrations', 'value' => $totalRegistrations, 'color' => 'gray', 'icon' => 'register'],
-                ['label' => 'Total Tickets', 'value' => $totalTickets, 'color' => 'gray', 'icon' => 'ticket'],
-                ['label' => 'Completed', 'value' => $completed, 'color' => 'emerald', 'icon' => 'check'],
-                ['label' => 'Skipped', 'value' => $skipped, 'color' => 'amber', 'icon' => 'skip'],
-                ['label' => 'Students', 'value' => $students, 'color' => 'indigo', 'icon' => 'student'],
-                ['label' => 'Visitors', 'value' => $visitorsCount, 'color' => 'blue', 'icon' => 'visitor'],
+                ['label' => 'Registrations', 'value' => $totalRegistrations, 'key' => 'registrations', 'color' => 'gray', 'icon' => 'register'],
+                ['label' => 'Total Tickets', 'value' => $totalTickets, 'key' => 'totalTickets', 'color' => 'gray', 'icon' => 'ticket'],
+                ['label' => 'Completed', 'value' => $completed, 'key' => 'completed', 'color' => 'emerald', 'icon' => 'check'],
+                ['label' => 'Skipped', 'value' => $skipped, 'key' => 'skipped', 'color' => 'amber', 'icon' => 'skip'],
+                ['label' => 'Students', 'value' => $students, 'key' => 'students', 'color' => 'indigo', 'icon' => 'student'],
+                ['label' => 'Visitors', 'value' => $visitorsCount, 'key' => 'visitors', 'color' => 'blue', 'icon' => 'visitor'],
             ];
 
         $colorClasses = [
@@ -53,7 +53,6 @@
     <div class="py-6">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
-            {{-- Filters --}}
             <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-5">
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
                     <div>
@@ -131,7 +130,6 @@
                 </form>
             </div>
 
-            {{-- Reporting Period --}}
             <div class="bg-gradient-to-r from-green-700 to-emerald-600 rounded-2xl p-5 sm:p-6 text-white shadow-sm">
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
@@ -152,10 +150,40 @@
                 </div>
             </div>
 
-            {{-- Summary Cards --}}
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                    <h3 class="text-base font-semibold text-gray-800">
+                        Export Report
+                    </h3>
+                    <p class="text-sm text-gray-500 mt-1">
+                        Export the displayed statistics as a PDF.
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap gap-2">
+                    @if ($range === 'weekly')
+                        <button type="button" id="exportDailyPdf" disabled
+                            class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed">
+                            Daily PDF
+                        </button>
+
+                        <button type="button" id="exportWeeklyPdf"
+                            class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-green-700 text-white text-sm font-medium hover:bg-green-800">
+                            Weekly PDF
+                        </button>
+                    @else
+                        <button type="button" id="exportMonthlyPdf"
+                            class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-green-700 text-white text-sm font-medium hover:bg-green-800">
+                            Monthly PDF
+                        </button>
+                    @endif
+                </div>
+            </div>
+
             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
                 @foreach ($statCards as $card)
-                    <div class="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-sm hover:shadow-md transition">
+                    <div data-stat-card="{{ $card['key'] }}"
+                        class="bg-white border border-gray-200 rounded-xl p-4 sm:p-5 shadow-sm hover:shadow-md transition">
                         <div class="flex items-center justify-between gap-2">
                             <p class="text-xs sm:text-sm text-gray-500 font-medium">
                                 {{ $card['label'] }}
@@ -190,14 +218,107 @@
                             </div>
                         </div>
 
-                        <p class="text-2xl sm:text-3xl font-bold mt-4 {{ $valueClasses[$card['color']] }}">
+                        <p data-stat-value class="text-2xl sm:text-3xl font-bold mt-4 {{ $valueClasses[$card['color']] }}">
                             {{ number_format($card['value']) }}
                         </p>
                     </div>
                 @endforeach
             </div>
 
-            {{-- Office Statistics --}}
+            @if ($range === 'weekly')
+                <div class="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
+                    <div class="px-5 py-5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                            <h3 class="text-base font-semibold text-gray-800">
+                                Daily Breakdown
+                            </h3>
+                            <p class="text-sm text-gray-500 mt-1">
+                                Select a day to update the summary cards.
+                            </p>
+                        </div>
+
+                        <button type="button" id="wholeWeekButton"
+                            class="px-4 py-2 rounded-lg border border-green-600 text-green-700 text-sm font-medium hover:bg-green-50">
+                            Whole Week
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm">
+                            <thead class="bg-gray-50 text-gray-600">
+                                <tr>
+                                    <th class="px-4 py-4 text-left font-semibold whitespace-nowrap">Date</th>
+
+                                    @if ($role === 'admin')
+                                        <th class="px-4 py-4 text-center font-semibold whitespace-nowrap">Registrations</th>
+                                    @endif
+
+                                    <th class="px-4 py-4 text-center font-semibold whitespace-nowrap">Tickets</th>
+                                    <th class="px-4 py-4 text-center font-semibold whitespace-nowrap">Completed</th>
+                                    <th class="px-4 py-4 text-center font-semibold whitespace-nowrap">Skipped</th>
+                                    <th class="px-4 py-4 text-center font-semibold whitespace-nowrap">Transferred</th>
+                                    <th class="px-4 py-4 text-center font-semibold whitespace-nowrap">Students</th>
+                                    <th class="px-4 py-4 text-center font-semibold whitespace-nowrap">Visitors</th>
+                                </tr>
+                            </thead>
+
+                            <tbody class="divide-y divide-gray-100">
+                                @forelse ($dailyBreakdown as $day)
+                                    <tr data-daily-row data-date="{{ $day['date'] }}"
+                                        aria-pressed="false"
+                                        class="cursor-pointer hover:bg-green-50 transition">
+                                        <td class="px-4 py-4 font-medium text-gray-800 whitespace-nowrap">
+                                            {{ $day['day'] }}
+                                            <span class="block text-xs text-gray-500 mt-1">
+                                                {{ $day['label'] }}
+                                            </span>
+                                        </td>
+
+                                        @if ($role === 'admin')
+                                            <td class="px-4 py-4 text-center font-semibold text-gray-700">
+                                                {{ number_format($day['registrations']) }}
+                                            </td>
+                                        @endif
+
+                                        <td class="px-4 py-4 text-center font-semibold text-gray-700">
+                                            {{ number_format($day['totalTickets']) }}
+                                        </td>
+                                        <td class="px-4 py-4 text-center font-semibold text-emerald-600">
+                                            {{ number_format($day['completed']) }}
+                                        </td>
+                                        <td class="px-4 py-4 text-center font-semibold text-amber-600">
+                                            {{ number_format($day['skipped']) }}
+                                        </td>
+                                        <td class="px-4 py-4 text-center font-semibold text-orange-600">
+                                            {{ number_format($day['transferred']) }}
+                                        </td>
+                                        <td class="px-4 py-4 text-center font-semibold text-indigo-600">
+                                            {{ number_format($day['students']) }}
+                                        </td>
+                                        <td class="px-4 py-4 text-center font-semibold text-blue-600">
+                                            {{ number_format($day['visitors']) }}
+                                        </td>
+                                    </tr>
+                                @empty
+                                    <tr>
+                                        <td colspan="{{ $role === 'admin' ? 8 : 7 }}"
+                                            class="px-5 py-10 text-center text-gray-500">
+                                            No daily statistics found.
+                                        </td>
+                                    </tr>
+                                @endforelse
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="px-5 py-3 bg-gray-50 border-t border-gray-100">
+                        <p class="text-xs text-gray-500">
+                            Click any day to display its statistics in the summary cards. Use Whole Week to restore the weekly totals.
+                        </p>
+                    </div>
+                </div>
+            @endif
+
             @if ($role === 'admin')
                 <div class="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
                     <div class="px-5 py-5 border-b border-gray-100">
@@ -258,21 +379,12 @@
                                 @empty
                                     <tr>
                                         <td colspan="7" class="px-5 py-12 text-center">
-                                            <div class="flex flex-col items-center">
-                                                <div class="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mb-3">
-                                                    <svg class="w-6 h-6 text-gray-400" fill="none" stroke="currentColor"
-                                                        viewBox="0 0 24 24">
-                                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                            d="M3 21h18M5 21V7l8-4v18m6 0V11l-6-4"/>
-                                                    </svg>
-                                                </div>
-                                                <p class="text-sm font-medium text-gray-700">
-                                                    No statistics found
-                                                </p>
-                                                <p class="text-xs text-gray-500 mt-1">
-                                                    There is no office data for this reporting period.
-                                                </p>
-                                            </div>
+                                            <p class="text-sm font-medium text-gray-700">
+                                                No statistics found
+                                            </p>
+                                            <p class="text-xs text-gray-500 mt-1">
+                                                There is no office data for this reporting period.
+                                            </p>
                                         </td>
                                     </tr>
                                 @endforelse
@@ -282,7 +394,6 @@
                 </div>
             @endif
 
-            {{-- Chart --}}
             <div class="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
                 <div class="px-5 py-5 border-b border-gray-100">
                     <h3 class="text-base font-semibold text-gray-800">
@@ -307,16 +418,19 @@
         window.statisticsData = {
             role: @json($role),
             range: @json($range),
-            labels: @json($role === 'staff' ? $labels : $registrationLabels),
-            counts: @json($role === 'staff' ? $counts : $registrationCounts),
-            totalRegistrations: @json($role === 'admin' ? $totalRegistrations : 0),
+            labels: @json($role === 'staff' || $role === 'head' ? $labels : $registrationLabels),
+            counts: @json($role === 'staff' || $role === 'head' ? $counts : $registrationCounts),
+            totalRegistrations: @json($totalRegistrations),
             totalTickets: @json($totalTickets),
             completed: @json($completed),
             skipped: @json($skipped),
             transferred: @json($transferred),
             students: @json($students),
             visitors: @json($visitorsCount),
-            others: @json($role === 'admin' ? $others : 0)
+            periodStart: @json($periodStart->format('M j, Y')),
+            periodEnd: @json($periodEnd->format('M j, Y')),
+            dailyBreakdown: @json($dailyBreakdown),
+            officeData: @json($officeData)
         };
     </script>
 

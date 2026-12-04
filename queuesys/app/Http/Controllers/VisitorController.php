@@ -8,6 +8,8 @@ use App\Models\Office;
 use App\Models\Course;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 class VisitorController extends Controller
@@ -82,7 +84,30 @@ class VisitorController extends Controller
             $request->type === 'visitor' &&
             $request->hasFile('photo')
         ) {
-            $photoPath = $request->file('photo')->store('visitor-photos');
+            $date = now()->format('Y-m-d');
+
+            $folder = "visitor-photos/{$date}";
+
+            $visitorName = Str::slug($request->name, '_');
+
+            $extension = strtolower(
+                $request->file('photo')->extension()
+            );
+
+            $baseFilename = "{$date}_{$visitorName}";
+            $filename = "{$baseFilename}.{$extension}";
+
+            $counter = 2;
+
+            while (Storage::exists("{$folder}/{$filename}")) {
+                $filename = "{$baseFilename}_{$counter}.{$extension}";
+                $counter++;
+            }
+
+            $photoPath = $request->file('photo')->storeAs(
+                $folder,
+                $filename
+            );
         }
 
         if ($request->office_id === 'others') {
@@ -153,7 +178,6 @@ class VisitorController extends Controller
 
             $queueNumber = ($lastQueue ?? 0) + 1;
 
-            // Normalize the office abbreviation.
             $officePrefix = strtoupper(
                 preg_replace(
                     '/[^A-Z0-9]/',
@@ -162,7 +186,6 @@ class VisitorController extends Controller
                 )
             );
 
-            // Registrar uses separate ticket prefixes by purpose.
             if ($isRegistrar) {
                 $ticketPrefix = match ($purpose) {
                     'enrollment' => 'RO-E',
@@ -175,7 +198,6 @@ class VisitorController extends Controller
                 $ticketPrefix = $officePrefix;
             }
 
-            // Create today's counter if it does not exist.
             DB::table('daily_ticket_sequences')->insertOrIgnore([
                 'office_id' => $office->id,
                 'ticket_prefix' => $ticketPrefix,
@@ -185,7 +207,6 @@ class VisitorController extends Controller
                 'updated_at' => now(),
             ]);
 
-            // Lock the counter row before incrementing it.
             $sequence = DB::table('daily_ticket_sequences')
                 ->where('office_id', $office->id)
                 ->where('ticket_prefix', $ticketPrefix)
@@ -202,14 +223,12 @@ class VisitorController extends Controller
                     'updated_at' => now(),
                 ]);
 
-            // Format the ticket number.
             $formattedNumber = sprintf('%03d', $nextNumber);
 
             $ticketNumber = $isRegistrar
                 ? $ticketPrefix . $formattedNumber
                 : $ticketPrefix . '-' . $formattedNumber;
 
-            // Save the visitor with the generated ticket.
             return Visitor::create([
                 'name' => $request->name,
                 'contact_number' => $request->contact_number,

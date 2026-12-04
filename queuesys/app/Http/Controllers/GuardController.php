@@ -36,28 +36,23 @@ class GuardController extends Controller
                     });
             });
 
-        // Date filter
         if ($request->filled('date')) {
             $query->whereDate('created_at', $request->date);
         }
 
-        // Search
         if ($request->filled('q')) {
             $search = $request->q;
 
             $query->where(function ($q) use ($search) {
-
                 $q->where('ticket_number', 'like', "%{$search}%")
                     ->orWhere('name', 'like', "%{$search}%")
                     ->orWhere('id_number', 'like', "%{$search}%")
                     ->orWhere('status', 'like', "%{$search}%")
                     ->orWhere('presence_status', 'like', "%{$search}%")
                     ->orWhere('other_office', 'like', "%{$search}%")
-
                     ->orWhereHas('cashier', function ($cashier) use ($search) {
                         $cashier->where('name', 'like', "%{$search}%");
                     })
-
                     ->orWhereHas('office', function ($office) use ($search) {
                         $office->where('name', 'like', "%{$search}%");
                     });
@@ -225,17 +220,11 @@ class GuardController extends Controller
             ], 404);
         }
 
-        $photoPath = $visitor->photo_path;
-
+        // Keep the visitor's photo and photo_path after checkout.
         $visitor->update([
             'presence_status' => 'out',
             'out_at' => now(),
-            'photo_path' => null,
         ]);
-
-        if ($photoPath && Storage::exists($photoPath)) {
-            Storage::delete($photoPath);
-        }
 
         return response()->json([
             'message' => 'Visitor successfully recorded as OUT.',
